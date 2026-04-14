@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+{% block content %}
+<h1>会议管理与项目联动</h1>
+<p class="muted">将战略解码会、经营分析会、产能分析会、MBO运营会、周例会、专项会议、班前会等会议与项目建立关系。</p>
+
+<h3>新建会议</h3>
+<form method="post" action="{{ url_for('create_meeting') }}">
+  <div class="row3">
+    <div><label>会议名称</label><input name="name" required /></div>
+    <div>
+      <label>会议类型</label>
+      <select name="meeting_type">
+        {% for mt in meeting_types %}
+        <option value="{{ mt }}">{{ mt }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div><label>频次</label><input name="frequency" placeholder="yearly/monthly/weekly/daily/ad-hoc" required /></div>
+  </div>
+  <div class="row3">
+    <div><label>会议负责人</label><input name="owner" /></div>
+    <div><label>下次日期</label><input type="date" name="next_date" /></div>
+    <div><label>说明</label><input name="description" placeholder="会议目标、项目筛选规则等" /></div>
+  </div>
+  <br />
+  <button class="btn" type="submit">保存会议</button>
+</form>
+
+<h3>会议列表</h3>
+<table>
+  <thead>
+    <tr>
+      <th>名称</th>
+      <th>类型</th>
+      <th>频次</th>
+      <th>负责人</th>
+      <th>下次日期</th>
+      <th>说明</th>
+      <th>建议项目推进方式</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for m in meetings %}
+    <tr>
+      <td>{{ m.name }}</td>
+      <td>{{ m.meeting_type }}</td>
+      <td>{{ m.frequency }}</td>
+      <td>{{ m.owner or '-' }}</td>
+      <td>{{ m.next_date or '-' }}</td>
+      <td>{{ m.description }}</td>
+      <td>
+        {% if m.meeting_type == 'strategy_decode' %}
+          SixSigma（BIG Y）
+        {% elif m.meeting_type in ['capacity_review', 'weekly_review', 'shift_meeting'] %}
+          QCC
+        {% else %}
+          QCC/SixSigma
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">暂无会议</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

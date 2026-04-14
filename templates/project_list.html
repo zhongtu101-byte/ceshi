@@ -8,6 +8,7 @@
       <th>ID</th>
       <th>项目名称</th>
       <th>类型</th>
+      <th>BIG Y</th>
       <th>负责人</th>
       <th>阶段</th>
       <th>状态</th>
@@ -21,6 +22,7 @@
       <td>{{ p.id }}</td>
       <td>{{ p.name }}</td>
       <td>{{ p.project_type }}</td>
+      <td>{% if p.is_big_y %}<span class="badge">BIG Y</span>{% else %}-{% endif %}</td>
       <td>{{ p.owner }}</td>
       <td>{{ p.phase }}</td>
       <td>{{ p.status }}</td>
@@ -36,7 +38,7 @@
       <td><a href="{{ url_for('project_detail', project_id=p.id) }}">详情</a></td>
     </tr>
     {% else %}
-    <tr><td colspan="8" class="muted">暂无项目</td></tr>
+    <tr><td colspan="9" class="muted">暂无项目</td></tr>
     {% endfor %}
   </tbody>
 </table>

@@ -111,4 +111,54 @@
   <br />
   <button class="btn" type="submit">绑定指标</button>
 </form>
+
+<h3>项目-会议关联（项目来源/汇报机制）</h3>
+<p class="muted">可将项目关联到战略解码会、经营分析会、产能分析会、MBO运营会、周例会、专项会议、班前会等。</p>
+<table>
+  <thead>
+    <tr><th>会议名称</th><th>会议类型</th><th>频次</th><th>关系</th><th>下次会议日期</th><th>备注</th></tr>
+  </thead>
+  <tbody>
+    {% for m in linked_meetings %}
+    <tr>
+      <td>{{ m.name }}</td>
+      <td>{{ m.meeting_type }}</td>
+      <td>{{ m.frequency }}</td>
+      <td>{{ m.relation_type }}</td>
+      <td>{{ m.next_date or '-' }}</td>
+      <td>{{ m.note }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">暂无会议关联</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<form method="post" action="{{ url_for('link_meeting', project_id=project.id) }}">
+  <div class="row3">
+    <div>
+      <label>选择会议</label>
+      <select name="meeting_id">
+      {% for m in meetings %}
+        <option value="{{ m.id }}">{{ m.name }}（{{ m.meeting_type }} / {{ m.frequency }}）</option>
+      {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label>关系类型</label>
+      <select name="relation_type">
+        <option value="来源">来源（项目从该会议发起）</option>
+        <option value="汇报">汇报（在该会议跟踪）</option>
+        <option value="评审">评审（在该会议评审）</option>
+      </select>
+    </div>
+    <div>
+      <label>备注</label>
+      <input name="note" placeholder="例如：2026战略解码会立项" />
+    </div>
+  </div>
+  <br />
+  <button class="btn" type="submit">关联会议</button>
+</form>
+
 {% endblock %}
