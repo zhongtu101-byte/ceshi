@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% block content %}
+<h1>指标体系</h1>
+<p class="muted">按当前用户角色显示可见分级指标（public/internal/confidential）。</p>
+<a class="btn" href="{{ url_for('create_indicator') }}">+ 新建指标</a>
+<table>
+  <thead>
+    <tr>
+      <th>ID</th>
+      <th>指标名称</th>
+      <th>分级</th>
+      <th>分类</th>
+      <th>单位</th>
+      <th>方向</th>
+      <th>基线</th>
+      <th>目标</th>
+      <th>当前</th>
+      <th>更新当前值</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for i in indicators %}
+    <tr>
+      <td>{{ i.id }}</td>
+      <td>{{ i.name }}</td>
+      <td><span class="badge">{{ i.level }}</span></td>
+      <td>{{ i.category }}</td>
+      <td>{{ i.unit }}</td>
+      <td>{{ i.direction }}</td>
+      <td>{{ i.baseline_value }}</td>
+      <td>{{ i.target_value }}</td>
+      <td>{{ i.current_value }}</td>
+      <td>
+        <form class="inline-form" method="post" action="{{ url_for('update_indicator_current', indicator_id=i.id) }}">
+          <input type="number" step="0.0001" name="current_value" value="{{ i.current_value }}" style="max-width:100px;" />
+          <button class="btn btn-secondary" type="submit">更新</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="10" class="muted">暂无可见指标</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

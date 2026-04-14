@@ -1,0 +1,114 @@
+{% extends 'base.html' %}
+{% block content %}
+<h1>{{ project.name }}</h1>
+<p class="muted">
+  <span class="badge">{{ project.project_type }}</span>
+  负责人：{{ project.owner }} ｜ 阶段：{{ project.phase }} ｜ 状态：{{ project.status }}
+</p>
+
+<div class="card" style="margin-bottom:12px;">
+  <h3>步骤进度</h3>
+  <div style="background:#e2e8f0;border-radius:999px;overflow:hidden;height:14px;">
+    <div style="height:14px;background:#2563eb;width:{{ progress_percent }}%;"></div>
+  </div>
+  <p class="muted">当前步骤完成度：{{ progress_percent }}%</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    {% for item in step_progress %}
+      <a class="btn btn-secondary" href="{{ url_for('project_step_page', project_id=project.id, step_index=item.index) }}" style="text-decoration:none;">
+        步骤{{ item.index }}{% if item.completed %} ✅{% endif %}
+      </a>
+    {% endfor %}
+  </div>
+</div>
+
+<p>
+  立项审核：
+  {% if project.approval_status == 'approved' %}
+    <span class="badge badge-approved">已通过</span>
+  {% elif project.approval_status == 'rejected' %}
+    <span class="badge badge-rejected">已驳回</span>
+  {% else %}
+    <span class="badge badge-pending">待审核</span>
+  {% endif %}
+  {% if project.approver_name %}
+  <span class="muted">（审核人：{{ project.approver_name }}）</span>
+  {% endif %}
+</p>
+{% if project.approval_note %}
+<p class="muted">审核意见：{{ project.approval_note }}</p>
+{% endif %}
+
+{% if can_approve %}
+<h3>立项审核</h3>
+<form method="post" action="{{ url_for('review_project', project_id=project.id) }}">
+  <div class="row">
+    <div>
+      <label>审核意见（提示：请写明通过/驳回依据）</label>
+      <input name="approval_note" placeholder="例如：目标明确、数据口径清晰，予以通过" />
+    </div>
+    <div style="display:flex;align-items:flex-end;gap:8px;">
+      <button class="btn" name="decision" value="approved" type="submit">审核通过</button>
+      <button class="btn btn-danger" name="decision" value="rejected" type="submit">驳回</button>
+    </div>
+  </div>
+</form>
+{% endif %}
+
+<h3>关联改善指标（现状值 = 指标体系当前值）</h3>
+<p class="muted">说明：同一指标被多个项目关联时，所有项目看到的是同一份“当前值”。</p>
+<table>
+  <thead>
+    <tr>
+      <th>指标名称</th>
+      <th>分级</th>
+      <th>分类</th>
+      <th>方向</th>
+      <th>项目基线值</th>
+      <th>指标当前值(现状)</th>
+      <th>项目目标值</th>
+      <th>改善值</th>
+      <th>改善率</th>
+      <th>备注</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for item in links %}
+    <tr>
+      <td>{{ item.raw.indicator_name }}</td>
+      <td><span class="badge">{{ item.raw.level }}</span></td>
+      <td>{{ item.raw.category }}</td>
+      <td>{{ item.raw.direction }}</td>
+      <td>{{ item.raw.baseline_value }} {{ item.raw.unit }}</td>
+      <td>{{ item.raw.indicator_current }} {{ item.raw.unit }}</td>
+      <td>{{ item.raw.target_value }} {{ item.raw.unit }}</td>
+      <td>{{ item.delta }} {{ item.raw.unit }}</td>
+      <td>{{ item.rate }}%</td>
+      <td>{{ item.raw.note }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="10" class="muted">暂无可见关联指标</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<h3>新增指标关联</h3>
+<form method="post" action="{{ url_for('link_indicator', project_id=project.id) }}">
+  <div class="row3">
+    <div>
+      <label>选择指标（仅展示当前角色可见等级）</label>
+      <select name="indicator_id">
+        {% for i in indicators %}
+        <option value="{{ i.id }}">{{ i.name }}（{{ i.category }} / {{ i.level }}）</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div><label>项目基线值（提示：本项目启动时该指标水平）</label><input type="number" step="0.0001" name="baseline_value" required /></div>
+    <div><label>项目目标值（提示：本项目希望达到的值）</label><input type="number" step="0.0001" name="target_value" required /></div>
+  </div>
+  <div class="row">
+    <div><label>备注（提示：写明统计口径或周期）</label><input name="note" placeholder="例如：按周统计，剔除停机异常" /></div>
+  </div>
+  <br />
+  <button class="btn" type="submit">绑定指标</button>
+</form>
+{% endblock %}

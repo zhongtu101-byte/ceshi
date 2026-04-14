@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block content %}
+<h1>{{ project.name }} - 步骤{{ step_index }}</h1>
+<p class="muted">{{ step.title }}</p>
+
+<div class="card" style="margin-bottom:14px;">
+  <h3>步骤进度导航</h3>
+  <div style="background:#e2e8f0;border-radius:999px;overflow:hidden;height:14px;">
+    <div style="height:14px;background:#2563eb;width:{{ ((step_index - 1) / total_steps * 100) if total_steps else 0 }}%;"></div>
+  </div>
+  <p class="muted">当前位于第 {{ step_index }} / {{ total_steps }} 步</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    {% for item in step_progress %}
+    <a class="btn btn-secondary" href="{{ url_for('project_step_page', project_id=project.id, step_index=item.index) }}" style="text-decoration:none;">
+      {{ item.index }}{% if item.completed %} ✅{% endif %}
+    </a>
+    {% endfor %}
+  </div>
+</div>
+
+<form method="post">
+  {% for field in step.fields %}
+  <div class="card" style="margin-bottom:10px;">
+    <label>{{ field.label }}</label>
+    <textarea name="{{ field.name }}" placeholder="{{ field.placeholder }}">{{ payload.get(field.name, '') }}</textarea>
+    <div class="muted">填写提示：{{ field.tip }}</div>
+  </div>
+  {% endfor %}
+
+  <div style="display:flex;gap:8px;">
+    <button class="btn" type="submit" name="save" value="1">保存</button>
+    {% if step_index < total_steps %}
+      <button class="btn btn-secondary" type="submit" name="next" value="1">保存并下一步</button>
+    {% endif %}
+    <a class="btn btn-secondary" style="text-decoration:none;" href="{{ url_for('project_detail', project_id=project.id) }}">返回项目详情</a>
+  </div>
+</form>
+{% endblock %}

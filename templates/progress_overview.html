@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% block content %}
+<h1>项目进度总览（权限页面）</h1>
+<p class="muted">仅 sponsor / admin 可查看。用于追踪所有项目步骤推进情况。</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>项目</th>
+      <th>类型</th>
+      <th>审核状态</th>
+      <th>步骤完成</th>
+      <th>完成率</th>
+      <th>当前步骤</th>
+      <th>操作</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>{{ row.project.name }}</td>
+      <td>{{ row.project.project_type }}</td>
+      <td>{{ row.project.approval_status }}</td>
+      <td>{{ row.done }} / {{ row.total }}</td>
+      <td>
+        <div style="background:#e2e8f0;border-radius:999px;overflow:hidden;height:10px;">
+          <div style="height:10px;background:#16a34a;width:{{ row.percent }}%;"></div>
+        </div>
+        <span class="muted">{{ row.percent }}%</span>
+      </td>
+      <td>步骤 {{ row.current_step }}</td>
+      <td>
+        <a href="{{ url_for('project_step_page', project_id=row.project.id, step_index=row.current_step if row.current_step > 0 else 1) }}">进入步骤</a>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">暂无项目</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% block content %}
+<h1>QCC / 六西格玛项目看板</h1>
+<p class="muted">查看项目与指标体系关联关系，并跟踪改善成效（按当前用户权限过滤指标）。</p>
+
+<div class="cards">
+  <div class="card"><div class="muted">项目总数</div><h2>{{ counts.projects }}</h2></div>
+  <div class="card"><div class="muted">可见指标总数</div><h2>{{ counts.indicators }}</h2></div>
+  <div class="card"><div class="muted">可见项目-指标关联数</div><h2>{{ counts.links }}</h2></div>
+</div>
+
+<h3>项目改善概览</h3>
+<table>
+  <thead>
+    <tr>
+      <th>项目名称</th>
+      <th>类型</th>
+      <th>阶段</th>
+      <th>立项审核</th>
+      <th>可见关联指标数</th>
+      <th>平均改善率</th>
+      <th>步骤完成率</th>
+      <th>操作</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in project_rows %}
+    <tr>
+      <td>{{ row.project.name }}</td>
+      <td><span class="badge">{{ row.project.project_type }}</span></td>
+      <td>{{ row.project.phase }}</td>
+      <td>
+        {% if row.project.approval_status == 'approved' %}
+          <span class="badge badge-approved">已通过</span>
+        {% elif row.project.approval_status == 'rejected' %}
+          <span class="badge badge-rejected">已驳回</span>
+        {% else %}
+          <span class="badge badge-pending">待审核</span>
+        {% endif %}
+      </td>
+      <td>{{ row.visible_indicator_count }}</td>
+      <td>{{ row.avg_rate }}%</td>
+      <td>{{ row.step_percent }}%</td>
+      <td><a href="{{ url_for('project_detail', project_id=row.project.id) }}">查看详情</a></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="8" class="muted">暂无项目，先创建项目和指标吧。</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
