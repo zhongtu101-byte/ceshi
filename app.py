@@ -10,7 +10,12 @@ from flask import Flask, flash, g, redirect, render_template, request, session, 
 from frameworks import get_step_framework
 from meetings import DEFAULT_MEETINGS, is_big_y_source_meeting, suggested_project_type
 from metrics import calc_improvement
-from permissions import can_approve_project, can_view_progress_overview, visible_levels
+from permissions import (
+    can_approve_project,
+    can_view_all_projects,
+    can_view_progress_overview,
+    visible_levels,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 DATABASE = BASE_DIR / "qcc_sixsigma.db"
@@ -23,15 +28,7 @@ PROJECT_STATUSES = ["立项", "进行中", "已完成", "已关闭"]
 PHASES = ["Define", "Measure", "Analyze", "Improve", "Control", "QCC改善中"]
 INDICATOR_DIRECTIONS = ["higher_better", "lower_better"]
 INDICATOR_LEVELS = ["public", "internal", "confidential"]
-MEETING_TYPES = [
-    "strategy_decode",
-    "business_review",
-    "capacity_review",
-    "mbo_ops",
-    "weekly_review",
-    "special_topic",
-    "shift_meeting",
-]
+MEETING_TYPES = [m["meeting_type"] for m in DEFAULT_MEETINGS]
 
 
 def get_db() -> sqlite3.Connection:
@@ -153,23 +150,96 @@ def init_db() -> None:
 
     ensure_column(db, "projects", "is_big_y", "is_big_y INTEGER NOT NULL DEFAULT 0")
 
-    users = db.execute("SELECT COUNT(*) AS c FROM users").fetchone()[0]
-    if users == 0:
+    if db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
         db.executemany(
             "INSERT INTO users (username, display_name, role) VALUES (?, ?, ?)",
             [
                 ("admin", "系统管理员", "admin"),
-                ("sponsor", "项目发起人", "sponsor"),
-                ("manager", "项目经理", "manager"),
-                ("viewer", "访客", "viewer"),
+                ("sponsor", "战略负责人", "sponsor"),
+                ("manager", "挤压车间经理", "manager"),
+                ("viewer", "改善工程师", "viewer"),
             ],
         )
 
-    meetings = db.execute("SELECT COUNT(*) AS c FROM meetings").fetchone()[0]
-    if meetings == 0:
+    if db.execute("SELECT COUNT(*) FROM meetings").fetchone()[0] == 0:
         db.executemany(
             "INSERT INTO meetings (name, meeting_type, frequency, description) VALUES (?, ?, ?, ?)",
             [(m["name"], m["meeting_type"], m["frequency"], m["description"]) for m in DEFAULT_MEETINGS],
+        )
+
+    if db.execute("SELECT COUNT(*) FROM indicators").fetchone()[0] == 0:
+        db.executemany(
+            "INSERT INTO indicators (name, category, unit, direction, level, baseline_value, target_value, current_value, calc_method) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                ("挤压报废率", "质量", "%", "lower_better", "public", 2.8, 1.5, 2.1, "报废支数/总挤压支数"),
+                ("挤压线OEE", "效率", "%", "higher_better", "internal", 71.0, 80.0, 74.5, "可动率×性能×良率"),
+                ("吨材综合能耗", "成本", "kWh/t", "lower_better", "internal", 495, 460, 482, "月度总电耗/产量"),
+                ("关键客户投诉率", "交付", "ppm", "lower_better", "confidential", 620, 300, 510, "客诉件数/发货件数"),
+            ],
+        )
+
+    if db.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0:
+        manager_id = db.execute("SELECT id FROM users WHERE username='manager'").fetchone()[0]
+        sponsor_id = db.execute("SELECT id FROM users WHERE username='sponsor'").fetchone()[0]
+
+        db.execute(
+            "INSERT INTO projects (name, project_type, owner, phase, status, approval_status, baseline_sigma, target_sigma, description, created_by, is_big_y) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "6063铝型材挤压报废率降低项目",
+                "QCC",
+                "改善工程师",
+                "QCC改善中",
+                "进行中",
+                "approved",
+                3.1,
+                3.8,
+                "以挤压报废率为核心，聚焦模具寿命和温控稳定性。",
+                manager_id,
+                0,
+            ),
+        )
+        qcc_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+        db.execute(
+            "INSERT INTO projects (name, project_type, owner, phase, status, approval_status, baseline_sigma, target_sigma, description, created_by, is_big_y) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "挤压车间OEE提升BIG Y项目",
+                "SixSigma",
+                "战略负责人",
+                "Define",
+                "进行中",
+                "pending",
+                2.9,
+                4.0,
+                "由年度战略解码会立项，目标提升OEE并降低单位能耗。",
+                sponsor_id,
+                1,
+            ),
+        )
+        six_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+        # 项目与指标示例关联
+        scrap_id = db.execute("SELECT id FROM indicators WHERE name='挤压报废率'").fetchone()[0]
+        oee_id = db.execute("SELECT id FROM indicators WHERE name='挤压线OEE'").fetchone()[0]
+        energy_id = db.execute("SELECT id FROM indicators WHERE name='吨材综合能耗'").fetchone()[0]
+
+        db.executemany(
+            "INSERT INTO project_indicators (project_id, indicator_id, baseline_value, target_value, note) VALUES (?, ?, ?, ?, ?)",
+            [
+                (qcc_id, scrap_id, 2.8, 1.5, "QCC课题主指标"),
+                (six_id, oee_id, 71.0, 80.0, "BIG Y主指标"),
+                (six_id, energy_id, 495.0, 460.0, "协同改善指标"),
+            ],
+        )
+
+        strategy_meeting = db.execute("SELECT id FROM meetings WHERE meeting_type='strategy_decode'").fetchone()[0]
+        weekly_meeting = db.execute("SELECT id FROM meetings WHERE meeting_type='weekly_review'").fetchone()[0]
+        db.executemany(
+            "INSERT INTO project_meetings (project_id, meeting_id, relation_type, note) VALUES (?, ?, ?, ?)",
+            [
+                (six_id, strategy_meeting, "来源", "年度战略解码确定BIG Y"),
+                (qcc_id, weekly_meeting, "汇报", "周例会持续跟踪"),
+            ],
         )
 
     db.commit()
@@ -187,19 +257,25 @@ def get_current_user() -> sqlite3.Row:
     db = get_db()
     user_id = session.get("user_id")
     if user_id:
-        user = db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-        if user:
-            return user
+        u = db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        if u:
+            return u
+    u = db.execute("SELECT * FROM users ORDER BY id LIMIT 1").fetchone()
+    session["user_id"] = u["id"]
+    return u
 
-    default_user = db.execute("SELECT * FROM users ORDER BY id LIMIT 1").fetchone()
-    session["user_id"] = default_user["id"]
-    return default_user
+
+def get_visible_projects(user: sqlite3.Row) -> list[sqlite3.Row]:
+    db = get_db()
+    if can_view_all_projects(user["role"]):
+        return db.execute("SELECT * FROM projects ORDER BY created_at DESC").fetchall()
+    return db.execute("SELECT * FROM projects WHERE created_by = ? ORDER BY created_at DESC", (user["id"],)).fetchall()
 
 
 def load_step_entry_map(project_id: int) -> dict[str, dict[str, str]]:
     db = get_db()
     rows = db.execute("SELECT step_key, payload_json FROM project_step_entries WHERE project_id = ?", (project_id,)).fetchall()
-    return {row["step_key"]: json.loads(row["payload_json"]) for row in rows}
+    return {r["step_key"]: json.loads(r["payload_json"]) for r in rows}
 
 
 def is_step_completed(payload: dict[str, str]) -> bool:
@@ -208,91 +284,82 @@ def is_step_completed(payload: dict[str, str]) -> bool:
 
 def build_step_progress(project_id: int, project_type: str) -> list[dict[str, Any]]:
     framework = get_step_framework(project_type)
-    entry_map = load_step_entry_map(project_id)
-    progress = []
-    for index, step in enumerate(framework, start=1):
-        payload = entry_map.get(step["key"], {})
-        completed = is_step_completed(payload)
-        progress.append({"index": index, "step": step, "completed": completed})
-    return progress
+    data = load_step_entry_map(project_id)
+    return [
+        {
+            "index": i,
+            "step": step,
+            "completed": is_step_completed(data.get(step["key"], {})),
+        }
+        for i, step in enumerate(framework, start=1)
+    ]
 
 
 @app.context_processor
 def inject_user_context() -> dict[str, Any]:
     db = get_db()
-    current_user = get_current_user()
+    user = get_current_user()
     users = db.execute("SELECT * FROM users ORDER BY id").fetchall()
     return {
-        "current_user": current_user,
+        "current_user": user,
         "all_users": users,
-        "can_approve": can_approve_project(current_user["role"]),
-        "can_view_progress_overview": can_view_progress_overview(current_user["role"]),
+        "can_approve": can_approve_project(user["role"]),
+        "can_view_progress_overview": can_view_progress_overview(user["role"]),
     }
 
 
 @app.route("/switch-user", methods=["POST"])
 def switch_user() -> str:
     db = get_db()
-    user_id = int(request.form["user_id"])
-    user = db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    user = db.execute("SELECT * FROM users WHERE id = ?", (int(request.form["user_id"]),)).fetchone()
     if user:
         session["user_id"] = user["id"]
-        flash(f"已切换为：{user['display_name']} ({user['role']})", "success")
     return redirect(request.referrer or url_for("dashboard"))
 
 
 @app.route("/")
 def dashboard() -> str:
     db = get_db()
-    current_user = get_current_user()
-    allowed_levels = tuple(visible_levels(current_user["role"]))
+    user = get_current_user()
+    allowed_levels = tuple(visible_levels(user["role"]))
+    projects = get_visible_projects(user)
 
     counts = {
-        "projects": db.execute("SELECT COUNT(*) AS c FROM projects").fetchone()["c"],
+        "projects": len(projects),
         "indicators": db.execute(
-            f"SELECT COUNT(*) AS c FROM indicators WHERE level IN ({','.join('?' * len(allowed_levels))})",
+            f"SELECT COUNT(*) FROM indicators WHERE level IN ({','.join('?' * len(allowed_levels))})",
             allowed_levels,
-        ).fetchone()["c"],
-        "links": db.execute(
-            f"SELECT COUNT(*) AS c FROM project_indicators pi JOIN indicators i ON i.id = pi.indicator_id WHERE i.level IN ({','.join('?' * len(allowed_levels))})",
-            allowed_levels,
-        ).fetchone()["c"],
+        ).fetchone()[0],
     }
 
-    projects = db.execute(
-        "SELECT p.*, COUNT(pi.id) AS indicator_count FROM projects p LEFT JOIN project_indicators pi ON p.id = pi.project_id GROUP BY p.id ORDER BY p.created_at DESC"
-    ).fetchall()
-
-    project_rows = []
+    rows = []
     for p in projects:
-        rows = db.execute(
-            f"SELECT pi.baseline_value, i.current_value, i.direction FROM project_indicators pi JOIN indicators i ON i.id = pi.indicator_id WHERE pi.project_id = ? AND i.level IN ({','.join('?' * len(allowed_levels))})",
+        metrics = db.execute(
+            f"SELECT pi.baseline_value, i.current_value, i.direction FROM project_indicators pi JOIN indicators i ON i.id=pi.indicator_id WHERE pi.project_id=? AND i.level IN ({','.join('?' * len(allowed_levels))})",
             (p["id"], *allowed_levels),
         ).fetchall()
-        rates = [calc_improvement(r["direction"], r["baseline_value"], r["current_value"])[1] for r in rows]
-        avg_rate = round(sum(rates) / len(rates), 2) if rates else 0
+        avg_rate = 0
+        if metrics:
+            rates = [calc_improvement(m["direction"], m["baseline_value"], m["current_value"])[1] for m in metrics]
+            avg_rate = round(sum(rates) / len(rates), 2)
+        sp = build_step_progress(p["id"], p["project_type"])
+        done = len([x for x in sp if x["completed"]])
+        percent = round(done * 100 / len(sp), 1) if sp else 0
+        rows.append({"project": p, "avg_rate": avg_rate, "visible_indicator_count": len(metrics), "step_percent": percent})
 
-        step_progress = build_step_progress(p["id"], p["project_type"])
-        total_steps = len(step_progress)
-        done_steps = len([x for x in step_progress if x["completed"]])
-        step_percent = round(done_steps * 100 / total_steps, 1) if total_steps else 0
-
-        project_rows.append({"project": p, "avg_rate": avg_rate, "visible_indicator_count": len(rows), "step_percent": step_percent})
-
-    return render_template("dashboard.html", counts=counts, project_rows=project_rows)
+    return render_template("dashboard.html", counts=counts, project_rows=rows)
 
 
 @app.route("/projects")
 def list_projects() -> str:
-    db = get_db()
-    rows = db.execute("SELECT * FROM projects ORDER BY created_at DESC").fetchall()
-    return render_template("project_list.html", projects=rows)
+    user = get_current_user()
+    rows = get_visible_projects(user)
+    return render_template("project_list.html", projects=rows, can_view_all=can_view_all_projects(user["role"]))
 
 
 @app.route("/projects/new", methods=["GET", "POST"])
 def create_project() -> str:
-    current_user = get_current_user()
-
+    user = get_current_user()
     if request.method == "POST":
         db = get_db()
         db.execute(
@@ -308,29 +375,34 @@ def create_project() -> str:
                 to_float(request.form.get("baseline_sigma"), 0),
                 to_float(request.form.get("target_sigma"), 0),
                 request.form.get("description", "").strip(),
-                current_user["id"],
+                user["id"],
                 int(request.form.get("is_big_y", "0")),
             ),
         )
         db.commit()
-        flash("项目创建成功，当前状态为：待审核", "success")
+        flash("项目创建成功", "success")
         return redirect(url_for("list_projects"))
-
     return render_template("project_form.html", project_types=PROJECT_TYPES, statuses=PROJECT_STATUSES, phases=PHASES)
+
+
+def check_project_permission(project: sqlite3.Row, user: sqlite3.Row) -> bool:
+    return can_view_all_projects(user["role"]) or project["created_by"] == user["id"]
 
 
 @app.route("/projects/<int:project_id>")
 def project_detail(project_id: int) -> str:
     db = get_db()
-    current_user = get_current_user()
-    allowed_levels = tuple(visible_levels(current_user["role"]))
+    user = get_current_user()
+    allowed_levels = tuple(visible_levels(user["role"]))
 
     project = db.execute(
-        "SELECT p.*, u.display_name AS approver_name FROM projects p LEFT JOIN users u ON u.id = p.approved_by WHERE p.id = ?",
+        "SELECT p.*, u.display_name AS approver_name FROM projects p LEFT JOIN users u ON u.id=p.approved_by WHERE p.id=?",
         (project_id,),
     ).fetchone()
     if not project:
-        flash("项目不存在", "error")
+        return redirect(url_for("list_projects"))
+    if not check_project_permission(project, user):
+        flash("你只能查看自己的项目", "error")
         return redirect(url_for("list_projects"))
 
     links = db.execute(
@@ -346,26 +418,25 @@ def project_detail(project_id: int) -> str:
         f"SELECT * FROM indicators WHERE level IN ({','.join('?' * len(allowed_levels))}) ORDER BY created_at DESC",
         allowed_levels,
     ).fetchall()
-
-    step_progress = build_step_progress(project_id, project["project_type"])
-    done_steps = len([x for x in step_progress if x["completed"]])
-    progress_percent = round(done_steps * 100 / len(step_progress), 1) if step_progress else 0
-
     meetings = db.execute("SELECT * FROM meetings ORDER BY created_at DESC").fetchall()
     linked_meetings = db.execute(
-        "SELECT pm.*, m.name, m.meeting_type, m.frequency, m.next_date FROM project_meetings pm JOIN meetings m ON m.id=pm.meeting_id WHERE pm.project_id = ? ORDER BY pm.created_at DESC",
+        "SELECT pm.*, m.name, m.meeting_type, m.frequency, m.next_date FROM project_meetings pm JOIN meetings m ON m.id=pm.meeting_id WHERE pm.project_id=? ORDER BY pm.created_at DESC",
         (project_id,),
     ).fetchall()
+
+    step_progress = build_step_progress(project_id, project["project_type"])
+    done = len([x for x in step_progress if x["completed"]])
+    progress_percent = round(done * 100 / len(step_progress), 1) if step_progress else 0
 
     return render_template(
         "project_detail.html",
         project=project,
         links=enriched_links,
         indicators=indicators,
-        step_progress=step_progress,
-        progress_percent=progress_percent,
         meetings=meetings,
         linked_meetings=linked_meetings,
+        step_progress=step_progress,
+        progress_percent=progress_percent,
     )
 
 
@@ -374,10 +445,9 @@ def link_meeting(project_id: int) -> str:
     db = get_db()
     meeting_id = int(request.form["meeting_id"])
     relation_type = request.form.get("relation_type", "汇报")
-    note = request.form.get("note", "").strip()
-    meeting = db.execute("SELECT * FROM meetings WHERE id = ?", (meeting_id,)).fetchone()
+    note = request.form.get("note", "")
+    meeting = db.execute("SELECT * FROM meetings WHERE id=?", (meeting_id,)).fetchone()
     if not meeting:
-        flash("会议不存在", "error")
         return redirect(url_for("project_detail", project_id=project_id))
 
     try:
@@ -389,13 +459,10 @@ def link_meeting(project_id: int) -> str:
         flash("该项目已关联该会议", "error")
         return redirect(url_for("project_detail", project_id=project_id))
 
-    if is_big_y_source_meeting(meeting["meeting_type"]):
+    if is_big_y_source_meeting(meeting["meeting_type"]) and relation_type == "来源":
         db.execute("UPDATE projects SET is_big_y = 1 WHERE id = ?", (project_id,))
-        flash("该项目已标记为 BIG Y 项目（来源：战略解码会）", "success")
-
     db.commit()
-    suggestion = suggested_project_type(meeting["meeting_type"])
-    flash(f"会议关联成功，建议项目推进方法：{suggestion}", "success")
+    flash(f"会议关联成功，建议推进方式：{suggested_project_type(meeting['meeting_type'])}", "success")
     return redirect(url_for("project_detail", project_id=project_id))
 
 
@@ -415,46 +482,40 @@ def create_meeting() -> str:
             request.form["name"],
             request.form["meeting_type"],
             request.form["frequency"],
-            request.form.get("owner", "").strip(),
+            request.form.get("owner", ""),
             request.form.get("next_date") or None,
-            request.form.get("description", "").strip(),
+            request.form.get("description", ""),
         ),
     )
     db.commit()
-    flash("会议创建成功", "success")
     return redirect(url_for("list_meetings"))
 
 
 @app.route("/projects/<int:project_id>/step/<int:step_index>", methods=["GET", "POST"])
 def project_step_page(project_id: int, step_index: int) -> str:
     db = get_db()
-    current_user = get_current_user()
-    project = db.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
-    if not project:
-        flash("项目不存在", "error")
+    user = get_current_user()
+    project = db.execute("SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
+    if not project or not check_project_permission(project, user):
         return redirect(url_for("list_projects"))
 
     framework = get_step_framework(project["project_type"])
     if step_index < 1 or step_index > len(framework):
-        flash("步骤序号超出范围", "error")
         return redirect(url_for("project_detail", project_id=project_id))
-
     step = framework[step_index - 1]
+
     if request.method == "POST":
-        payload = {field["name"]: request.form.get(field["name"], "").strip() for field in step["fields"]}
+        payload = {f["name"]: request.form.get(f["name"], "").strip() for f in step["fields"]}
         db.execute(
             "INSERT INTO project_step_entries (project_id, step_key, payload_json, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(project_id, step_key) DO UPDATE SET payload_json=excluded.payload_json, updated_by=excluded.updated_by, updated_at=CURRENT_TIMESTAMP",
-            (project_id, step["key"], json.dumps(payload, ensure_ascii=False), current_user["id"]),
+            (project_id, step["key"], json.dumps(payload, ensure_ascii=False), user["id"]),
         )
         db.commit()
-        flash("步骤内容已保存", "success")
         if "next" in request.form and step_index < len(framework):
             return redirect(url_for("project_step_page", project_id=project_id, step_index=step_index + 1))
 
     step_progress = build_step_progress(project_id, project["project_type"])
-    entry_map = load_step_entry_map(project_id)
-    payload = entry_map.get(step["key"], {})
-
+    payload = load_step_entry_map(project_id).get(step["key"], {})
     return render_template(
         "step_page.html",
         project=project,
@@ -468,83 +529,72 @@ def project_step_page(project_id: int, step_index: int) -> str:
 
 @app.route("/progress-overview")
 def progress_overview() -> str:
-    db = get_db()
-    current_user = get_current_user()
-    if not can_view_progress_overview(current_user["role"]):
-        flash("你没有查看项目进度总览的权限", "error")
+    user = get_current_user()
+    if not can_view_progress_overview(user["role"]):
         return redirect(url_for("dashboard"))
 
-    projects = db.execute("SELECT * FROM projects ORDER BY created_at DESC").fetchall()
+    projects = get_visible_projects(user) if not can_view_all_projects(user["role"]) else get_db().execute("SELECT * FROM projects ORDER BY created_at DESC").fetchall()
     rows = []
     for p in projects:
-        progress = build_step_progress(p["id"], p["project_type"])
-        total = len(progress)
-        done = len([x for x in progress if x["completed"]])
+        sp = build_step_progress(p["id"], p["project_type"])
+        total = len(sp)
+        done = len([x for x in sp if x["completed"]])
         percent = round(done * 100 / total, 1) if total else 0
-        current_step = next((x["index"] for x in progress if not x["completed"]), total)
+        current_step = next((x["index"] for x in sp if not x["completed"]), total)
         rows.append({"project": p, "done": done, "total": total, "percent": percent, "current_step": current_step})
-
     return render_template("progress_overview.html", rows=rows)
 
 
 @app.route("/projects/<int:project_id>/review", methods=["POST"])
 def review_project(project_id: int) -> str:
-    db = get_db()
-    current_user = get_current_user()
+    user = get_current_user()
+    if not can_approve_project(user["role"]):
+        return redirect(url_for("project_detail", project_id=project_id))
     decision = request.form.get("decision")
-    note = request.form.get("approval_note", "").strip()
-    if not can_approve_project(current_user["role"]):
-        flash("当前角色无审核权限", "error")
-        return redirect(url_for("project_detail", project_id=project_id))
     if decision not in {"approved", "rejected"}:
-        flash("审核动作无效", "error")
         return redirect(url_for("project_detail", project_id=project_id))
-
-    db.execute("UPDATE projects SET approval_status = ?, approved_by = ?, approval_note = ? WHERE id = ?", (decision, current_user["id"], note, project_id))
+    db = get_db()
+    db.execute(
+        "UPDATE projects SET approval_status=?, approved_by=?, approval_note=? WHERE id=?",
+        (decision, user["id"], request.form.get("approval_note", ""), project_id),
+    )
     db.commit()
-    flash("审核结果已更新", "success")
     return redirect(url_for("project_detail", project_id=project_id))
 
 
 @app.route("/projects/<int:project_id>/link", methods=["POST"])
 def link_indicator(project_id: int) -> str:
     db = get_db()
-    indicator_id = int(request.form["indicator_id"])
     try:
         db.execute(
             "INSERT INTO project_indicators (project_id, indicator_id, baseline_value, target_value, note) VALUES (?, ?, ?, ?, ?)",
             (
                 project_id,
-                indicator_id,
+                int(request.form["indicator_id"]),
                 to_float(request.form.get("baseline_value"), 0),
                 to_float(request.form.get("target_value"), 0),
-                request.form.get("note", "").strip(),
+                request.form.get("note", ""),
             ),
         )
         db.commit()
-        flash("指标关联成功（现状值将自动读取指标体系中的当前值）", "success")
     except sqlite3.IntegrityError:
-        flash("该项目已关联过该指标", "error")
-
+        pass
     return redirect(url_for("project_detail", project_id=project_id))
 
 
 @app.route("/indicators")
 def list_indicators() -> str:
     db = get_db()
-    current_user = get_current_user()
-    allowed_levels = tuple(visible_levels(current_user["role"]))
-    rows = db.execute(f"SELECT * FROM indicators WHERE level IN ({','.join('?' * len(allowed_levels))}) ORDER BY created_at DESC", allowed_levels).fetchall()
+    levels = tuple(visible_levels(get_current_user()["role"]))
+    rows = db.execute(f"SELECT * FROM indicators WHERE level IN ({','.join('?' * len(levels))}) ORDER BY created_at DESC", levels).fetchall()
     return render_template("indicator_list.html", indicators=rows)
 
 
 @app.route("/indicators/<int:indicator_id>/current", methods=["POST"])
 def update_indicator_current(indicator_id: int) -> str:
     db = get_db()
-    new_value = to_float(request.form.get("current_value"), 0)
-    db.execute("UPDATE indicators SET current_value = ? WHERE id = ?", (new_value, indicator_id))
+    db.execute("UPDATE indicators SET current_value=? WHERE id=?", (to_float(request.form.get("current_value"), 0), indicator_id))
     db.commit()
-    flash("指标当前值已更新；关联项目中的现状将同步变化", "success")
     return redirect(url_for("list_indicators"))
 
 
@@ -563,13 +613,11 @@ def create_indicator() -> str:
                 to_float(request.form.get("baseline_value"), 0),
                 to_float(request.form.get("target_value"), 0),
                 to_float(request.form.get("current_value"), 0),
-                request.form.get("calc_method", "").strip(),
+                request.form.get("calc_method", ""),
             ),
         )
         db.commit()
-        flash("指标创建成功", "success")
         return redirect(url_for("list_indicators"))
-
     return render_template("indicator_form.html", directions=INDICATOR_DIRECTIONS, levels=INDICATOR_LEVELS)
 
 

@@ -8,7 +8,8 @@ ROLE_LEVELS = {
 }
 
 APPROVER_ROLES = {"sponsor", "admin"}
-PROGRESS_OVERVIEW_ROLES = {"sponsor", "admin"}
+PROGRESS_OVERVIEW_ROLES = {"sponsor", "admin", "manager"}
+ALL_PROJECT_ROLES = {"manager", "sponsor", "admin"}
 
 
 def visible_levels(role: str) -> set[str]:
@@ -25,3 +26,7 @@ def can_approve_project(role: str) -> bool:
 
 def can_view_progress_overview(role: str) -> bool:
     return role in PROGRESS_OVERVIEW_ROLES
+
+
+def can_view_all_projects(role: str) -> bool:
+    return role in ALL_PROJECT_ROLES

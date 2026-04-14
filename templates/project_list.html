@@ -1,19 +1,12 @@
 {% extends 'base.html' %}
 {% block content %}
 <h1>项目管理</h1>
+<p class="muted">{% if can_view_all %}当前角色可查看所有人的项目进度。{% else %}当前角色仅查看自己创建的项目。{% endif %}</p>
 <a class="btn" href="{{ url_for('create_project') }}">+ 新建项目</a>
 <table>
   <thead>
     <tr>
-      <th>ID</th>
-      <th>项目名称</th>
-      <th>类型</th>
-      <th>BIG Y</th>
-      <th>负责人</th>
-      <th>阶段</th>
-      <th>状态</th>
-      <th>立项审核</th>
-      <th>操作</th>
+      <th>ID</th><th>项目</th><th>类型</th><th>BIG Y</th><th>负责人</th><th>阶段</th><th>状态</th><th>审核</th><th>操作</th>
     </tr>
   </thead>
   <tbody>
@@ -26,15 +19,7 @@
       <td>{{ p.owner }}</td>
       <td>{{ p.phase }}</td>
       <td>{{ p.status }}</td>
-      <td>
-        {% if p.approval_status == 'approved' %}
-          <span class="badge badge-approved">已通过</span>
-        {% elif p.approval_status == 'rejected' %}
-          <span class="badge badge-rejected">已驳回</span>
-        {% else %}
-          <span class="badge badge-pending">待审核</span>
-        {% endif %}
-      </td>
+      <td>{{ p.approval_status }}</td>
       <td><a href="{{ url_for('project_detail', project_id=p.id) }}">详情</a></td>
     </tr>
     {% else %}
